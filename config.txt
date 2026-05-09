@@ -1,0 +1,35 @@
+# ============================================================
+# config.txt — File Integrity Checker Configuration
+# ============================================================
+# Edit the values below to customise behaviour.
+# Lines beginning with '#' are comments and are ignored.
+# ============================================================
+
+# ── Target directory ────────────────────────────────────────
+# The folder that scanner.sh and checker.py will monitor.
+# Examples:
+#   TARGET_DIR = /var/www/html
+#   TARGET_DIR = /etc
+#   TARGET_DIR = /home/ubuntu/project
+TARGET_DIR = /var/www/html
+
+# ── Hash algorithm ──────────────────────────────────────────
+# Currently only sha256 is supported by checker.py
+HASH_ALGO = sha256
+
+# ── Watcher settings ────────────────────────────────────────
+# Watch subdirectories recursively (true/false)
+RECURSIVE = true
+
+# ── Report settings ─────────────────────────────────────────
+# Automatically open report in browser after generating (true/false)
+AUTO_OPEN_REPORT = false
+
+# ── Cron schedule ───────────────────────────────────────────
+# Schedule used by cron.sh (informational — edit cron.sh to change)
+# Default: 0 0 * * *  (every midnight)
+CRON_SCHEDULE = 0 0 * * *
+
+# ── Logging ─────────────────────────────────────────────────
+# Persist watcher events to JSON log files in logs/ directory
+WATCHER_LOG = true
