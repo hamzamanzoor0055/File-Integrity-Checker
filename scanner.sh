@@ -67,18 +67,119 @@ usage() {
     echo -e "Usage: ${BOLD}bash scanner.sh${RESET} [OPTIONS]"
     echo ""
     echo "Options:"
-    echo "  [directory]   Target directory to scan (overrides config.txt)"
+    echo "  --config      Interactively choose the directory to monitor"
     echo "  --scan        Take a fresh baseline snapshot  (default)"
     echo "  --check       Compare current state to baseline"
     echo "  --report      Generate HTML report after checking"
     echo "  --watch       Start real-time watcher"
     echo "  --help        Show this message"
     echo ""
+    echo "  [directory]   You can also pass a path directly (one-time override)"
+    echo ""
     echo "Examples:"
-    echo "  bash scanner.sh /var/www --scan"
-    echo "  bash scanner.sh --check"
-    echo "  bash scanner.sh /etc --check --report"
+    echo "  bash scanner.sh --config             # interactive directory picker"
+    echo "  bash scanner.sh --scan               # scan directory from config"
+    echo "  bash scanner.sh --check              # check for changes"
+    echo "  bash scanner.sh --check --report     # check + HTML report"
+    echo "  bash scanner.sh /etc --check         # one-time override"
     exit 0
+}
+
+# ── Interactive directory picker ────────────────────────────
+config_wizard() {
+    echo ""
+    echo -e "${BOLD}${MAGENTA}┌─────────────────────────────────────────────────┐"
+    echo    "│        Directory Configuration Wizard           │"
+    echo -e "└─────────────────────────────────────────────────┘${RESET}"
+    echo ""
+
+    # Show current setting
+    local current_dir
+    current_dir=$(grep -E '^TARGET_DIR\s*=' "${CONFIG_FILE}" \
+                  | sed 's/TARGET_DIR\s*=\s*//' | tr -d '"' | tr -d "'" | xargs 2>/dev/null || echo "not set")
+    echo -e "  Current directory : ${CYAN}${current_dir}${RESET}"
+    echo ""
+
+    # Present numbered menu
+    local username
+    username=$(whoami)
+    local home_dir="/home/${username}"
+
+    echo -e "  ${BOLD}Choose a directory to monitor:${RESET}"
+    echo ""
+    echo -e "  ${BOLD}[1]${RESET}  Home folder          → ${CYAN}${home_dir}${RESET}"
+    echo -e "  ${BOLD}[2]${RESET}  Desktop              → ${CYAN}${home_dir}/Desktop${RESET}"
+    echo -e "  ${BOLD}[3]${RESET}  Documents            → ${CYAN}${home_dir}/Documents${RESET}"
+    echo -e "  ${BOLD}[4]${RESET}  Downloads            → ${CYAN}${home_dir}/Downloads${RESET}"
+    echo -e "  ${BOLD}[5]${RESET}  Website files        → ${CYAN}/var/www/html${RESET}"
+    echo -e "  ${BOLD}[6]${RESET}  System config        → ${CYAN}/etc${RESET}"
+    echo -e "  ${BOLD}[7]${RESET}  Enter a custom path"
+    echo -e "  ${BOLD}[0]${RESET}  Cancel (keep current)"
+    echo ""
+
+    local choice
+    while true; do
+        echo -ne "  ${BOLD}Enter your choice [0-7]: ${RESET}"
+        read -r choice
+
+        local selected_dir=""
+        case "${choice}" in
+            1) selected_dir="${home_dir}" ;;
+            2) selected_dir="${home_dir}/Desktop" ;;
+            3) selected_dir="${home_dir}/Documents" ;;
+            4) selected_dir="${home_dir}/Downloads" ;;
+            5) selected_dir="/var/www/html" ;;
+            6) selected_dir="/etc" ;;
+            7)
+                echo -ne "  ${BOLD}Enter full path: ${RESET}"
+                read -r selected_dir
+                # Expand ~ if used
+                selected_dir="${selected_dir/#\~/$HOME}"
+                ;;
+            0)
+                echo -e "  ${YELLOW}Cancelled. No changes made.${RESET}"
+                echo ""
+                exit 0
+                ;;
+            *)
+                echo -e "  ${RED}Invalid choice. Please enter a number between 0 and 7.${RESET}"
+                continue
+                ;;
+        esac
+
+        # Validate the chosen directory exists
+        if [[ ! -d "${selected_dir}" ]]; then
+            echo ""
+            echo -e "  ${RED}✘  Directory does not exist: ${selected_dir}${RESET}"
+            echo -ne "  ${YELLOW}Create it? [y/N]: ${RESET}"
+            read -r create_choice
+            if [[ "${create_choice}" =~ ^[Yy]$ ]]; then
+                mkdir -p "${selected_dir}"
+                echo -e "  ${GREEN}✔  Created: ${selected_dir}${RESET}"
+            else
+                echo -e "  ${YELLOW}Please choose again.${RESET}"
+                echo ""
+                continue
+            fi
+        fi
+
+        # Save to config.txt
+        if [[ -f "${CONFIG_FILE}" ]]; then
+            sed -i "s|^TARGET_DIR\s*=.*|TARGET_DIR = ${selected_dir}|" "${CONFIG_FILE}"
+        else
+            echo "TARGET_DIR = ${selected_dir}" > "${CONFIG_FILE}"
+        fi
+
+        echo ""
+        echo -e "  ${GREEN}${BOLD}✔  Directory saved successfully!${RESET}"
+        echo -e "  ${BOLD}Monitoring:${RESET} ${CYAN}${selected_dir}${RESET}"
+        echo ""
+        echo -e "  ${BOLD}Next steps:${RESET}"
+        echo -e "    bash scanner.sh ${GREEN}--scan${RESET}   ← take a baseline snapshot"
+        echo -e "    bash scanner.sh ${YELLOW}--check${RESET}  ← detect changes"
+        echo ""
+        break
+    done
 }
 
 # ── Dependency check ────────────────────────────────────────
@@ -162,6 +263,7 @@ main() {
     for arg in "$@"; do
         case "${arg}" in
             --help)    usage ;;
+            --config)  config_wizard; exit 0 ;;
             --scan)    mode="--scan" ;;
             --check)   mode="--check" ;;
             --report)  generate_report=true ;;
