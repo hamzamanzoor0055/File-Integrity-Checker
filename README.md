@@ -233,3 +233,6 @@ python3 checker.py --mode scan --target /etc --filelist /tmp/files.txt
 ## 📝 License
 
 MIT — free to use, modify, and distribute.
+
+
+successfully cloned in linux.
