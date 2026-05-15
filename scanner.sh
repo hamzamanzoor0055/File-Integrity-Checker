@@ -30,7 +30,8 @@ CONFIG_FILE="${SCRIPT_DIR}/config.txt"
 LOG_DIR="${SCRIPT_DIR}/logs"
 LOG_FILE="${LOG_DIR}/scanner_$(date +%Y%m%d).log"
 
-mkdir -p "${LOG_DIR}"
+mkdir -p "${LOG_DIR}" 2>/dev/null || true
+touch "${LOG_FILE}" 2>/dev/null || LOG_FILE="/dev/null"
 
 # ── Load config or use CLI argument ───────────────────────
 load_target_dir() {
@@ -306,7 +307,7 @@ main() {
                 --mode scan \
                 --target "${TARGET_DIR}" \
                 --filelist "${tmp_file_list}" \
-                2>&1 | tee -a "${LOG_FILE}"
+                2>&1 | tee -a "${LOG_FILE}" || true
             ;;
 
         --check)
@@ -315,19 +316,19 @@ main() {
                 --mode check \
                 --target "${TARGET_DIR}" \
                 --filelist "${tmp_file_list}" \
-                2>&1 | tee -a "${LOG_FILE}"
+                2>&1 | tee -a "${LOG_FILE}" || true
 
             if [[ "${generate_report}" == true ]]; then
                 log_info "Generating HTML report..."
                 python3 "${SCRIPT_DIR}/reporter.py" \
-                    2>&1 | tee -a "${LOG_FILE}"
+                    2>&1 | tee -a "${LOG_FILE}" || true
             fi
 
             # ── Send email alert if enabled in config.txt ──────
             if [[ -f "${SCRIPT_DIR}/mailer.py" ]]; then
                 log_info "Checking email alert settings..."
                 python3 "${SCRIPT_DIR}/mailer.py" \
-                    2>&1 | tee -a "${LOG_FILE}"
+                    2>&1 | tee -a "${LOG_FILE}" || true
             fi
             ;;
 
@@ -335,7 +336,7 @@ main() {
             log_info "Mode: ${BOLD}WATCH${RESET} — starting real-time monitor..."
             python3 "${SCRIPT_DIR}/watcher.py" \
                 --target "${TARGET_DIR}" \
-                2>&1 | tee -a "${LOG_FILE}"
+                2>&1 | tee -a "${LOG_FILE}" || true
             ;;
     esac
 
