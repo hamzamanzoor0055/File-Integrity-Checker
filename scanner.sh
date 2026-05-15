@@ -322,6 +322,13 @@ main() {
                 python3 "${SCRIPT_DIR}/reporter.py" \
                     2>&1 | tee -a "${LOG_FILE}"
             fi
+
+            # ── Send email alert if enabled in config.txt ──────
+            if [[ -f "${SCRIPT_DIR}/mailer.py" ]]; then
+                log_info "Checking email alert settings..."
+                python3 "${SCRIPT_DIR}/mailer.py" \
+                    2>&1 | tee -a "${LOG_FILE}"
+            fi
             ;;
 
         --watch)

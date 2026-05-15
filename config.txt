@@ -33,3 +33,15 @@ CRON_SCHEDULE = 0 0 * * *
 # ── Logging ─────────────────────────────────────────────────
 # Persist watcher events to JSON log files in logs/ directory
 WATCHER_LOG = true
+
+# ── Email Alert Settings ─────────────────────────────────────
+# Set EMAIL_ENABLED = true to receive email alerts after --check
+# For Gmail: use an App Password (NOT your normal password)
+# Create one at: https://myaccount.google.com/apppasswords
+EMAIL_ENABLED   = false
+EMAIL_FROM      = you@gmail.com
+EMAIL_TO        = recipient@example.com
+EMAIL_SMTP_HOST = smtp.gmail.com
+EMAIL_SMTP_PORT = 587
+EMAIL_SMTP_USER = you@gmail.com
+EMAIL_SMTP_PASS = your_app_password_here

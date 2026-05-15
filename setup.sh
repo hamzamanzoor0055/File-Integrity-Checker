@@ -104,6 +104,7 @@ log_info "Setting execute permissions on all shell scripts..."
 chmod +x "${SCRIPT_DIR}/setup.sh"
 chmod +x "${SCRIPT_DIR}/scanner.sh"
 chmod +x "${SCRIPT_DIR}/cron.sh"
+chmod +x "${SCRIPT_DIR}/install_service.sh"
 log_success "Permissions set."
 
 # ── Step 7: Enable cron service ────────────────────────────
