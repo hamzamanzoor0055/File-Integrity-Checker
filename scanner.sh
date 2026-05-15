@@ -100,10 +100,21 @@ config_wizard() {
     echo -e "  Current directory : ${CYAN}${current_dir}${RESET}"
     echo ""
 
-    # Present numbered menu
-    local username
-    username=$(whoami)
-    local home_dir="/home/${username}"
+    # Reliably detect the real logged-in user's home, even under sudo
+    local real_user="${SUDO_USER:-}"
+    if [[ -z "${real_user}" ]]; then
+        real_user=$(logname 2>/dev/null || who am i 2>/dev/null | awk '{print $1}' || whoami)
+    fi
+    # Use getent to look up the canonical home directory from /etc/passwd
+    local home_dir
+    home_dir=$(getent passwd "${real_user}" 2>/dev/null | cut -d: -f6)
+    # Fallback chain if getent fails
+    if [[ -z "${home_dir}" || ! -d "${home_dir}" ]]; then
+        home_dir="/home/${real_user}"
+    fi
+    if [[ ! -d "${home_dir}" ]]; then
+        home_dir="${HOME}"
+    fi
 
     echo -e "  ${BOLD}Choose a directory to monitor:${RESET}"
     echo ""
@@ -118,23 +129,23 @@ config_wizard() {
     echo ""
 
     local choice
+    local base_dir=""
     while true; do
         echo -ne "  ${BOLD}Enter your choice [0-7]: ${RESET}"
         read -r choice
 
-        local selected_dir=""
         case "${choice}" in
-            1) selected_dir="${home_dir}" ;;
-            2) selected_dir="${home_dir}/Desktop" ;;
-            3) selected_dir="${home_dir}/Documents" ;;
-            4) selected_dir="${home_dir}/Downloads" ;;
-            5) selected_dir="/var/www/html" ;;
-            6) selected_dir="/etc" ;;
+            1) base_dir="${home_dir}" ;;
+            2) base_dir="${home_dir}/Desktop" ;;
+            3) base_dir="${home_dir}/Documents" ;;
+            4) base_dir="${home_dir}/Downloads" ;;
+            5) base_dir="/var/www/html" ;;
+            6) base_dir="/etc" ;;
             7)
                 echo -ne "  ${BOLD}Enter full path: ${RESET}"
-                read -r selected_dir
-                # Expand ~ if used
-                selected_dir="${selected_dir/#\~/$HOME}"
+                read -r base_dir
+                # Expand ~ to the real home dir
+                base_dir="${base_dir/#\~/${home_dir}}"
                 ;;
             0)
                 echo -e "  ${YELLOW}Cancelled. No changes made.${RESET}"
@@ -147,27 +158,19 @@ config_wizard() {
                 ;;
         esac
 
-        # Validate the chosen directory exists
-        if [[ ! -d "${selected_dir}" ]]; then
+        # Validate the chosen directory actually exists
+        if [[ ! -d "${base_dir}" ]]; then
+            echo -e "  ${RED}✘  Directory not found: ${base_dir}${RESET}"
+            echo -e "  ${YELLOW}Please choose a different option.${RESET}"
             echo ""
-            echo -e "  ${RED}✘  Directory does not exist: ${selected_dir}${RESET}"
-            echo -ne "  ${YELLOW}Create it? [y/N]: ${RESET}"
-            read -r create_choice
-            if [[ "${create_choice}" =~ ^[Yy]$ ]]; then
-                mkdir -p "${selected_dir}"
-                echo -e "  ${GREEN}✔  Created: ${selected_dir}${RESET}"
-            else
-                echo -e "  ${YELLOW}Please choose again.${RESET}"
-                echo ""
-                continue
-            fi
+            continue   # ← go back to the menu, don't fall through
         fi
 
-        # Save to config.txt
-        if [[ -f "${CONFIG_FILE}" ]]; then
-            sed -i "s|^TARGET_DIR\s*=.*|TARGET_DIR = ${selected_dir}|" "${CONFIG_FILE}"
+        # Write the new TARGET_DIR into config.txt
+        if grep -qE '^TARGET_DIR\s*=' "${CONFIG_FILE}" 2>/dev/null; then
+            sed -i "s|^TARGET_DIR\s*=.*|TARGET_DIR = ${base_dir}|" "${CONFIG_FILE}"
         else
-            echo "TARGET_DIR = ${selected_dir}" > "${CONFIG_FILE}"
+            echo "TARGET_DIR = ${base_dir}" >> "${CONFIG_FILE}"
         fi
 
         echo ""
