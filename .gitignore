@@ -1,0 +1,35 @@
+# ── Generated files — do NOT commit these ──────────────────
+database/fingerprints.json
+database/last_check.json
+reports/
+logs/
+
+# ── Python cache ────────────────────────────────────────────
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# ── Virtual environments ────────────────────────────────────
+venv/
+.venv/
+env/
+
+# ── Sensitive config (optional — uncomment if you store secrets in config.txt)
+# config.txt
+
+# ── OS junk ─────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Editor temp files ────────────────────────────────────────
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+
+# ── Patch script (temporary helper — not part of the project) ──
+patch.py

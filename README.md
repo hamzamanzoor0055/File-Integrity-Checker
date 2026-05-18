@@ -3,8 +3,9 @@
 A production-ready **File Integrity Monitoring (FIM)** system built with
 **Python 3** and **Bash**, designed for **Ubuntu 22.04+**.
 
-It detects **modified**, **deleted**, and **new** files by comparing
-SHA-256 cryptographic hashes against a stored baseline.
+Detects **modified**, **deleted**, **new**, and **renamed** files by comparing
+SHA-256 cryptographic hashes against a stored baseline — with **Gmail email alerts**
+and an **auto-start background service**.
 
 ---
 
@@ -13,15 +14,17 @@ SHA-256 cryptographic hashes against a stored baseline.
 ```
 integrity-checker/
 ├── setup.sh              # Installs all dependencies (apt + pip)
-├── scanner.sh            # Linux find-based file scanner → calls checker.py
-├── checker.py            # SHA-256 hashing engine (scan / check modes)
+├── scanner.sh            # Main entry point: scan / check / report / watch
+├── checker.py            # SHA-256 hashing engine (scan / check / rename detection)
 ├── watcher.py            # Real-time watchdog file monitor
-├── reporter.py           # Generates clean HTML integrity report
-├── cron.sh               # Installs nightly cron job
+├── reporter.py           # Generates dark-themed HTML integrity report
+├── mailer.py             # Gmail HTML email alert system
+├── cron.sh               # Installs/manages nightly cron job
+├── install_service.sh    # Installs watcher as a systemd auto-start service
 ├── config.txt            # User-editable configuration
 ├── database/
 │   ├── fingerprints.json # Stored SHA-256 baselines
-│   └── last_check.json   # Most recent check results (reporter input)
+│   └── last_check.json   # Most recent check results
 ├── reports/
 │   └── report.html       # Latest generated HTML report
 └── logs/                 # Auto-created: scanner, watcher, cron logs
@@ -33,131 +36,178 @@ integrity-checker/
 
 | Requirement | Version |
 |-------------|---------|
-| OS          | Ubuntu 22.04+ |
+| OS          | Ubuntu 22.04 / 24.04 / 26.04 |
 | Python      | 3.10+  |
-| pip         | latest  |
 | Shell       | Bash    |
 
 ---
 
 ## 🚀 Quick Start
 
-### 1. Clone / copy the project
+### 1. Clone the project
 
 ```bash
-git clone https://github.com/yourname/file-integrity-checker.git
+git clone https://github.com/hamzamanzoor0055/File-Integrity-Checker.git
 cd integrity-checker
 ```
 
-### 2. Install dependencies
+### 2. Install all dependencies
 
 ```bash
 sudo bash setup.sh
 ```
 
-This installs:
-- `python3`, `python3-pip`, `python3-venv`
-- `cron`, `curl`, `jq`
-- Python libraries: `colorama`, `watchdog`
+Installs: `python3`, `python3-pip`, `python3-venv`, `cron`, `curl`, `jq`, `colorama`, `watchdog`
 
 ### 3. Configure target directory
+
+```bash
+bash scanner.sh --config     # interactive wizard (recommended)
+# OR edit manually:
+nano config.txt              # set TARGET_DIR = /your/folder
+```
+
+### 4. Take the first baseline snapshot
+
+```bash
+bash scanner.sh --scan
+```
+
+---
+
+## 🛠️ All Commands
+
+### Scan — Build Baseline
+
+```bash
+bash scanner.sh --scan                    # scan folder from config.txt
+bash scanner.sh /home/hamza/Desktop --scan  # one-time folder override
+```
+
+### Check — Detect Changes
+
+```bash
+bash scanner.sh --check                   # detect all changes
+bash scanner.sh --check --report          # detect changes + HTML report
+bash scanner.sh /etc --check              # one-time folder override
+```
+
+**Detects:**
+
+| Colour | Symbol | Meaning |
+|--------|--------|---------|
+| 🟡 Yellow | `~` | File **modified** |
+| 🔴 Red    | `✘` | File **deleted**  |
+| 🔵 Blue   | `➕` | **New** file      |
+| 🟣 Purple | `➜` | File **renamed**  |
+| 🟢 Green  | `✔` | **Unchanged**     |
+
+### HTML Report
+
+```bash
+bash scanner.sh --check --report     # check + generate report
+python3 reporter.py                  # generate from last check
+python3 reporter.py --open           # generate + open in browser
+python3 reporter.py --output my.html # custom filename
+xdg-open reports/report.html        # open latest report
+```
+
+### Real-Time Watcher
+
+```bash
+python3 watcher.py                         # watch folder from config.txt
+python3 watcher.py --target /path/to/dir   # watch specific folder
+python3 watcher.py --log                   # watch + save events to logs/
+bash scanner.sh --watch                    # same via scanner.sh
+# Press Ctrl+C to stop
+```
+
+### Nightly Cron Job
+
+```bash
+bash cron.sh --install    # schedule midnight check
+bash cron.sh --status     # check if active
+bash cron.sh --remove     # remove the schedule
+bash cron.sh --test       # run check right now
+```
+
+---
+
+## 🔔 Gmail Email Alerts
+
+After every `--check`, `mailer.py` is called automatically.
+If changes are detected it sends a dark-themed HTML email with a full summary.
+
+### Setup
 
 Edit `config.txt`:
 
 ```ini
-TARGET_DIR = /var/www/html   # ← change to your directory
+EMAIL_ENABLED   = true
+EMAIL_FROM      = you@gmail.com
+EMAIL_TO        = you@gmail.com
+EMAIL_SMTP_HOST = smtp.gmail.com
+EMAIL_SMTP_PORT = 587
+EMAIL_SMTP_USER = you@gmail.com
+EMAIL_SMTP_PASS = xxxx xxxx xxxx xxxx    # Gmail App Password (NOT regular password)
 ```
+
+> ⚠️ Get a Gmail App Password at: https://myaccount.google.com/apppasswords
+> (Requires 2-Step Verification to be enabled)
+
+### Test manually
+
+```bash
+bash scanner.sh --check        # runs check + sends email automatically
+# OR trigger mailer directly:
+python3 mailer.py
+```
+
+**Severity levels in the email:**
+- 🟢 **CLEAN** — no changes
+- 🟡 **MEDIUM** — 1–5 changes
+- 🔴 **HIGH** — 6+ changes
 
 ---
 
-## 🛠️ Usage
+## 🖥️ Auto-Start Background Service (Systemd)
 
-### Build Baseline Snapshot
+Installs `watcher.py` as a Linux systemd service that **starts automatically on every boot**.
 
-```bash
-bash scanner.sh --scan
-# or with explicit directory:
-bash scanner.sh /var/www/html --scan
-```
-
-This hashes every file and saves to `database/fingerprints.json`.
-
----
-
-### Check for Changes
+### Install (one-time)
 
 ```bash
-bash scanner.sh --check
+sudo bash install_service.sh install
 ```
 
-Compares current file hashes to the stored baseline.
-Outputs **coloured** results:
-
-| Colour | Meaning |
-|--------|---------|
-| 🟡 Yellow | Modified file |
-| 🔴 Red    | Deleted file  |
-| 🔵 Blue   | New file      |
-| 🟢 Green  | Unchanged     |
-
----
-
-### Check + Generate HTML Report
+### All service commands
 
 ```bash
-bash scanner.sh --check --report
-# Report saved to: reports/report.html
+sudo bash install_service.sh install   # install + enable on boot + start now
+sudo bash install_service.sh status    # check if running
+sudo bash install_service.sh logs      # stream live events (Ctrl+C to stop)
+sudo bash install_service.sh remove    # uninstall completely
 ```
 
-Or generate the report independently:
+Or via systemctl directly:
 
 ```bash
-python3 reporter.py
-python3 reporter.py --open   # opens in browser
+sudo systemctl status integrity-watcher
+sudo systemctl stop integrity-watcher
+sudo systemctl restart integrity-watcher
+sudo journalctl -fu integrity-watcher    # live log stream
 ```
-
----
-
-### Real-Time Monitoring (Watchdog)
-
-```bash
-python3 watcher.py --target /var/www/html
-# Press Ctrl+C to stop
-```
-
-With event logging:
-
-```bash
-python3 watcher.py --target /var/www/html --log
-# Events saved to: logs/watcher_YYYYMMDD.json
-```
-
----
-
-### Schedule Nightly Checks (Cron)
-
-```bash
-bash cron.sh --install   # adds cron job at midnight
-bash cron.sh --status    # view current cron jobs
-bash cron.sh --remove    # remove the cron job
-bash cron.sh --test      # run check right now (dry run)
-```
-
-The cron job:
-- Runs `checker.py --mode check` every night at **00:00**
-- Generates an HTML report automatically
-- Logs all output to `logs/cron_YYYYMMDD.log`
 
 ---
 
 ## 🔧 Direct Python Usage
 
 ```bash
-# Scan (build baseline)
-python3 checker.py --mode scan --target /var/www/html
+# Build baseline
+python3 checker.py --mode scan  --target /home/hamza/Desktop
 
-# Check (compare)
-python3 checker.py --mode check --target /var/www/html
+# Check for changes
+python3 checker.py --mode check --target /home/hamza/Desktop
 
 # With file list from scanner.sh
 python3 checker.py --mode scan --target /etc --filelist /tmp/files.txt
@@ -168,37 +218,45 @@ python3 checker.py --mode scan --target /etc --filelist /tmp/files.txt
 ## 📊 Sample Terminal Output
 
 ```
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  MODE: CHECK — Comparing Against Baseline
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+── Check Results ──────────────────────────────────
+  ⚠  Modified  : 1
+  ✘  Deleted   : 0
+  ➕ New       : 2
+  ➜  Renamed   : 1
+  ✔  Unchanged : 20
 
-  ── Check Results ─────────────────────────────────────
-  ⚠  Modified  : 2
-  ✘  Deleted   : 1
-  ➕ New       : 3
-  ✔  Unchanged : 147
+MODIFIED FILES:
+  ~ notes.txt
+     Path    : /home/hamza/Desktop/notes.txt
+     Old SHA : a1b2c3d4e5f6…
+     New SHA : f9e8d7c6b5a4…
 
-  MODIFIED FILES:
-    ~ index.php
-       Path    : /var/www/html/index.php
-       Old SHA : a1b2c3d4e5f6…
-       New SHA : f9e8d7c6b5a4…
-       Changed : 2026-05-09T00:05:12
+RENAMED FILES:
+  ➜  oldname.txt  →  newname.txt
+     Old Path : /home/hamza/Desktop/oldname.txt
+     New Path : /home/hamza/Desktop/newname.txt
+     SHA      : abc123…  (unchanged)
+
+NEW FILES DETECTED:
+  ➕ report.pdf
+     Path : /home/hamza/Desktop/report.pdf
 ```
 
 ---
 
-## 📋 File Descriptions
+## 📋 File Reference
 
 | File | Language | Description |
 |------|----------|-------------|
 | `setup.sh` | Bash | One-shot dependency installer |
-| `scanner.sh` | Bash | `find`-based scanner, dispatches to Python |
-| `checker.py` | Python | SHA-256 engine: scan & check modes |
+| `scanner.sh` | Bash | Main entry: scan / check / report / watch |
+| `checker.py` | Python | SHA-256 engine with rename detection |
 | `watcher.py` | Python | Real-time `watchdog` monitor |
-| `reporter.py` | Python | HTML report generator |
-| `cron.sh` | Bash | Cron job lifecycle manager |
-| `config.txt` | Text | User configuration |
+| `reporter.py` | Python | Dark-themed HTML report generator |
+| `mailer.py` | Python | Gmail HTML email alert sender |
+| `cron.sh` | Bash | Nightly cron job manager |
+| `install_service.sh` | Bash | Systemd auto-start service manager |
+| `config.txt` | Text | All user settings |
 
 ---
 
@@ -208,11 +266,11 @@ python3 checker.py --mode scan --target /etc --filelist /tmp/files.txt
 
 ```json
 {
-  "/var/www/html/index.php": {
+  "/home/hamza/Desktop/notes.txt": {
     "hash": "sha256hexdigest...",
-    "scanned_at": "2026-05-09T00:00:01.123456",
+    "scanned_at": "2026-05-19T01:00:00.000000",
     "size": 4096,
-    "modified": "2026-05-08T23:59:00",
+    "modified": "2026-05-18T23:59:00",
     "mode": "0o100644"
   }
 }
@@ -225,14 +283,11 @@ python3 checker.py --mode scan --target /etc --filelist /tmp/files.txt
 - Only **SHA-256** is used (cryptographically secure).
 - The fingerprint DB should be stored on **read-only media** or a
   **remote trusted location** in production.
-- Run `setup.sh` and `cron.sh` as the **same user** who owns the monitored files.
-- Consider protecting `database/fingerprints.json` with `chmod 600`.
+- Protect `database/fingerprints.json` with `chmod 600` in sensitive environments.
+- Gmail credentials in `config.txt` — use `chmod 600 config.txt` to restrict access.
 
 ---
 
 ## 📝 License
 
 MIT — free to use, modify, and distribute.
-
-
-successfully cloned in linux.

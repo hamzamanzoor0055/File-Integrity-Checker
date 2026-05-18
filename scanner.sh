@@ -176,7 +176,7 @@ config_wizard() {
 
         echo ""
         echo -e "  ${GREEN}${BOLD}✔  Directory saved successfully!${RESET}"
-        echo -e "  ${BOLD}Monitoring:${RESET} ${CYAN}${selected_dir}${RESET}"
+        echo -e "  ${BOLD}Monitoring:${RESET} ${CYAN}${base_dir}${RESET}"
         echo ""
         echo -e "  ${BOLD}Next steps:${RESET}"
         echo -e "    bash scanner.sh ${GREEN}--scan${RESET}   ← take a baseline snapshot"
