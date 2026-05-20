@@ -20,6 +20,7 @@ import os
 import sys
 import time
 import signal
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -43,6 +44,13 @@ try:
 except ImportError:
     print("[ERROR] watchdog is not installed. Run: pip3 install watchdog")
     sys.exit(1)
+
+# ── Optional email alerts (mailer.py) ───────────────────────
+try:
+    from mailer import send_watcher_alert as _send_watcher_alert
+    _MAILER_AVAILABLE = True
+except ImportError:
+    _MAILER_AVAILABLE = False
 
 # ── Constants ───────────────────────────────────────────────
 SCRIPT_DIR  = Path(__file__).parent.resolve()
@@ -103,10 +111,11 @@ class IntegrityEventHandler(FileSystemEventHandler):
     appends events to the in-memory log.
     """
 
-    def __init__(self, log_events: bool = False):
+    def __init__(self, log_events: bool = False, email_alerts: bool = True):
         super().__init__()
-        self._log   = log_events
-        self._count = 0
+        self._log          = log_events
+        self._email_alerts = email_alerts and _MAILER_AVAILABLE
+        self._count        = 0
 
     # ── Internal helpers ──────────────────────────────────
     def _record(self, event_type: str, path: str,
@@ -125,6 +134,17 @@ class IntegrityEventHandler(FileSystemEventHandler):
             _event_log.append(entry)
             if self._count % _FLUSH_EVERY == 0:
                 flush_event_log()
+
+    def _fire_email(self, event_type: str, path: str, dest: str = "") -> None:
+        """Dispatch an email alert in a daemon thread (non-blocking)."""
+        if not self._email_alerts:
+            return
+        t = threading.Thread(
+            target=_send_watcher_alert,
+            args=(event_type, path, dest),
+            daemon=True,
+        )
+        t.start()
 
     def _label(self, event_type: str) -> str:
         """Return colour-coded label for an event type."""
@@ -155,30 +175,40 @@ class IntegrityEventHandler(FileSystemEventHandler):
         if not event.is_directory:
             self._print_alert("CREATED", event.src_path)
             self._record("CREATED", event.src_path)
+            self._fire_email("CREATED", event.src_path)
 
     def on_deleted(self, event: FileDeletedEvent) -> None:
         if not event.is_directory:
             self._print_alert("DELETED", event.src_path)
             self._record("DELETED", event.src_path)
+            self._fire_email("DELETED", event.src_path)
 
     def on_modified(self, event: FileModifiedEvent) -> None:
         if not event.is_directory:
             self._print_alert("MODIFIED", event.src_path)
             self._record("MODIFIED", event.src_path)
+            self._fire_email("MODIFIED", event.src_path)
 
     def on_moved(self, event: FileMovedEvent) -> None:
         if not event.is_directory:
             self._print_alert("MOVED", event.src_path, event.dest_path)
             self._record("MOVED", event.src_path, extra=event.dest_path)
+            self._fire_email("MOVED", event.src_path, event.dest_path)
 
 
 # ── Banner ──────────────────────────────────────────────────
-def print_banner(target: str) -> None:
+def print_banner(target: str, email_on: bool) -> None:
     w = 56
+    email_status = (
+        f"{Fore.GREEN}{Style.BRIGHT}enabled{Style.RESET_ALL}"
+        if email_on else
+        f"{Fore.RED}disabled{Style.RESET_ALL}"
+    )
     print(f"\n{Fore.CYAN}{Style.BRIGHT}{'━' * w}{Style.RESET_ALL}")
     print(f"  {Fore.WHITE}{Style.BRIGHT}File Integrity Checker — Real-Time Watcher{Style.RESET_ALL}")
     print(f"  Monitoring : {Fore.GREEN}{Style.BRIGHT}{target}{Style.RESET_ALL}")
     print(f"  Started at : {Fore.YELLOW}{ts()}{Style.RESET_ALL}")
+    print(f"  Email alerts: {email_status}")
     print(f"  Press {Fore.RED}Ctrl+C{Style.RESET_ALL} to stop")
     print(f"{Fore.CYAN}{Style.BRIGHT}{'━' * w}{Style.RESET_ALL}\n")
 
@@ -207,6 +237,10 @@ Examples:
         "--recursive", action="store_true", default=True,
         help="Watch subdirectories recursively (default: True)",
     )
+    parser.add_argument(
+        "--no-email", action="store_true",
+        help="Disable instant email alerts even if EMAIL_ENABLED=true in config.txt",
+    )
     return parser.parse_args()
 
 
@@ -225,9 +259,10 @@ def main() -> None:
         print(f"{Fore.RED}[ERROR]{Style.RESET_ALL} Not a valid directory: {target_path}")
         sys.exit(1)
 
-    print_banner(str(target_path))
+    email_alerts = _MAILER_AVAILABLE and not args.no_email
+    print_banner(str(target_path), email_on=email_alerts)
 
-    handler  = IntegrityEventHandler(log_events=args.log)
+    handler  = IntegrityEventHandler(log_events=args.log, email_alerts=email_alerts)
     observer = Observer()
     observer.schedule(handler, str(target_path), recursive=args.recursive)
     observer.start()

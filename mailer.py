@@ -229,6 +229,92 @@ def send_email(cfg: dict, subject: str, html_body: str) -> None:
     print(f"  [mailer] ✔  Alert email sent → {to_addr}")
 
 
+# ── Real-time watcher alert (called directly by watcher.py) ──
+def send_watcher_alert(event_type: str, path: str, dest: str = "") -> None:
+    """
+    Send an instant email alert for a single filesystem event detected
+    by watcher.py.  Errors are printed to stderr but never raised —
+    this function is designed to run safely inside a daemon thread.
+    """
+    cfg = load_config()
+    if cfg.get("EMAIL_ENABLED", "false").lower() != "true":
+        return
+
+    now    = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    fname  = Path(path).name
+
+    color_map = {
+        "CREATED":  "#3b82f6",
+        "DELETED":  "#ef4444",
+        "MODIFIED": "#f59e0b",
+        "MOVED":    "#a855f7",
+    }
+    badge_color = color_map.get(event_type, "#64748b")
+
+    dest_row = ""
+    if dest:
+        dest_row = (
+            f'<tr><td style="padding:6px 16px 6px 0;color:#64748b;font-size:11px;">'
+            f'MOVED TO</td>'
+            f'<td style="color:#e2e8f0;font-family:monospace;font-size:12px;">'
+            f'{dest}</td></tr>'
+        )
+
+    html = f"""<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"></head>
+<body style="margin:0;padding:0;background:#0a0f1e;font-family:'Segoe UI',Arial,sans-serif;color:#e2e8f0;">
+<div style="max-width:600px;margin:32px auto;background:#0f172a;border-radius:12px;
+            border:1px solid #1e293b;box-shadow:0 8px 32px rgba(0,0,0,0.5);overflow:hidden;">
+
+  <!-- Header -->
+  <div style="background:linear-gradient(135deg,#1e1b4b,#0f172a);padding:28px 32px;
+              border-bottom:1px solid #1e293b;text-align:center;">
+    <div style="font-size:34px;margin-bottom:8px;">🔒</div>
+    <h1 style="margin:0;font-size:20px;color:#e2e8f0;font-weight:700;">
+      Real-Time File Change Detected</h1>
+    <p style="margin:8px 0 0;color:#64748b;font-size:13px;">
+      Watcher triggered at {now}</p>
+  </div>
+
+  <!-- Event detail -->
+  <div style="padding:24px 32px;border-bottom:1px solid #1e293b;">
+    <table style="width:100%;border-collapse:collapse;">
+      <tr>
+        <td style="padding:6px 16px 6px 0;color:#64748b;font-size:11px;">EVENT</td>
+        <td><span style="background:{badge_color};color:#fff;padding:3px 10px;
+                  border-radius:4px;font-size:12px;font-weight:600;">{event_type}</span></td>
+      </tr>
+      <tr>
+        <td style="padding:6px 16px 6px 0;color:#64748b;font-size:11px;">FILE</td>
+        <td style="color:#e2e8f0;font-weight:600;font-size:14px;">{fname}</td>
+      </tr>
+      <tr>
+        <td style="padding:6px 16px 6px 0;color:#64748b;font-size:11px;">FULL PATH</td>
+        <td style="color:#60a5fa;font-family:monospace;font-size:12px;">{path}</td>
+      </tr>
+      {dest_row}
+    </table>
+  </div>
+
+  <!-- Footer -->
+  <div style="padding:18px 32px;text-align:center;">
+    <p style="margin:0;color:#334155;font-size:11px;">
+      File Integrity Checker • Real-Time Watcher Alert
+    </p>
+  </div>
+
+</div>
+</body>
+</html>"""
+
+    subject = f"🔒 [{event_type}] {fname} — File Integrity Watcher"
+    try:
+        send_email(cfg, subject, html)
+    except Exception as exc:
+        print(f"  [mailer] ✘  Watcher email failed: {exc}", file=sys.stderr)
+
+
 # ── Entry point ──────────────────────────────────────────────
 def main() -> None:
     cfg = load_config()
